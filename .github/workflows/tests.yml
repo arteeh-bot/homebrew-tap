@@ -79,6 +79,34 @@ jobs:
           persist-credentials: false
       - run: .github/scripts/cask-payload_test.sh
 
+  # Formula updates merge automatically too, so each must still compile and
+  # run. `brew test-bot --only-formulae` can't check that here: the tap has no
+  # bottles, so it ignores a failed install of an updated formula and skips
+  # gnomad, whose dependency tinty has no bottle.
+  formula-build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/homebrew/brew:main
+      options: --privileged
+    permissions:
+      contents: read
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@ceec4e8419bb3c97ce96e9dda7738499ed5f869d # 2026.11.14.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and test every formula
+        env:
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: |
+          for file in Formula/*.rb; do
+            formula="$TAP_NAME/$(basename "$file" .rb)"
+            brew install --build-from-source "$formula"
+            brew test "$formula"
+          done
+
   test-scripts-wired:
     runs-on: ubuntu-latest
     permissions:
