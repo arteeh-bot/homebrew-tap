@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the step of ci-alert.yml that closes the alert issue against a stub `gh`:
+# Runs the step of ci-alert.yml that closes the alert issue against a stub `gh`, and checks that
+# failed auto-merge runs are watched:
 # `.github/scripts/ci-alert-close_test.sh`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -44,6 +45,16 @@ check() { # event run-sha expected-closed-issue
 check schedule old-sha 7
 check push old-sha ""
 check push head-sha 7
+
+# A failed bump auto-merge must raise an alert.
+merge=$(yq -r .name .github/workflows/auto-merge-bumps.yml)
+[ "$(MERGE="$merge" yq -r '.on.workflow_run.workflows | contains([strenv(MERGE)])' "$workflow")" = true ] ||
+  fail "$merge is not watched"
+# Its runs arrive as workflow_run events. A green one handles a different PR, so it must not reach
+# the close step.
+condition=$(yq -r .jobs.alert.if "$workflow" | tr -s '[:space:]' ' ')
+clause="(github.event.workflow_run.event == 'workflow_run' && github.event.workflow_run.name == '$merge' && github.event.workflow_run.conclusion != 'success')"
+[[ "$condition" == *"$clause"* ]] || fail "$merge failures are filtered out, or green runs are let through"
 
 [ "$fails" -eq 0 ] && echo "ci-alert-close: all checks passed"
 exit "$fails"
